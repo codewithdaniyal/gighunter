@@ -1,0 +1,18 @@
+[
+    {
+        "id": "201f72b2-7c06-4329-8689-aa3b660a8f7d",
+        "company": "ali enterprise",
+        "position": "manager",
+        "platform": "Other",
+        "salary_min": null,
+        "salary_max": null,
+        "currency": "USD",
+        "status": "Applied",
+        "date_applied": "2025-12-31",
+        "follow_up_date": null,
+        "notes": null,
+        "url": null,
+        "created_at": "2025-12-31T00:01:38.755075",
+        "updated_at": "2025-12-31T00:01:38.755109"
+    }
+]
