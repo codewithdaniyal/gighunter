@@ -1,78 +1,151 @@
-import fs from 'fs/promises';
+import fs from 'fs';
 import path from 'path';
-import { Application, ApplicationFormData } from '@/types';
+import { Application, ApplicationsData, Platform, Status } from './types';
+import { v4 as uuidv4 } from 'uuid';
 
-const DATA_FILE_PATH = path.join(process.cwd(), '..', 'data', 'applications.json');
+// Path to the shared JSON file (same as Python CLI)
+const DATA_FILE_PATH = path.resolve(process.cwd(), '..', 'data', 'applications.json');
 
-export async function getApplications(): Promise<Application[]> {
-  try {
-    const data = await fs.readFile(DATA_FILE_PATH, 'utf-8');
-    return JSON.parse(data);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-      return [];
-    }
-    console.error('Error reading applications file:', error);
-    throw new Error('Failed to read applications data');
+/**
+ * Ensures the data directory and file exist
+ */
+function ensureDataFileExists(): void {
+  const dataDir = path.dirname(DATA_FILE_PATH);
+
+  if (!fs.existsSync(dataDir)) {
+    fs.mkdirSync(dataDir, { recursive: true });
+  }
+
+  if (!fs.existsSync(DATA_FILE_PATH)) {
+    const initialData: ApplicationsData = {
+      applications: [],
+      metadata: {
+        version: "1.0.0",
+        last_updated: new Date().toISOString(),
+        total_applications: 0,
+      },
+    };
+    fs.writeFileSync(DATA_FILE_PATH, JSON.stringify(initialData, null, 2), 'utf-8');
   }
 }
 
-export async function getApplication(id: string): Promise<Application | null> {
-  const apps = await getApplications();
-  return apps.find(app => app.id === id) || null;
+/**
+ * Reads all applications from the JSON file
+ */
+export function getAllApplications(): Application[] {
+  ensureDataFileExists();
+
+  try {
+    const fileContent = fs.readFileSync(DATA_FILE_PATH, 'utf-8');
+    const data: ApplicationsData = JSON.parse(fileContent);
+    return data.applications || [];
+  } catch (error) {
+    console.error('Error reading applications file:', error);
+    return [];
+  }
 }
 
-export async function createApplication(data: ApplicationFormData): Promise<Application> {
-  const apps = await getApplications();
+/**
+ * Writes applications to the JSON file
+ */
+export function saveApplications(applications: Application[]): void {
+  ensureDataFileExists();
 
-  const newApp: Application = {
+  const data: ApplicationsData = {
+    applications,
+    metadata: {
+      version: "1.0.0",
+      last_updated: new Date().toISOString(),
+      total_applications: applications.length,
+    },
+  };
+
+  fs.writeFileSync(DATA_FILE_PATH, JSON.stringify(data, null, 2), 'utf-8');
+}
+
+/**
+ * Gets a single application by ID
+ */
+export function getApplicationById(id: string): Application | null {
+  const applications = getAllApplications();
+  return applications.find(app => app.id === id) || null;
+}
+
+/**
+ * Creates a new application
+ */
+export function createApplication(data: Omit<Application, 'id' | 'created_at' | 'updated_at'>): Application {
+  const applications = getAllApplications();
+
+  const newApplication: Application = {
     ...data,
-    id: crypto.randomUUID(),
+    id: uuidv4(),
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
-    salary_min: data.salary_min ?? null,
-    salary_max: data.salary_max ?? null,
-    follow_up_date: data.follow_up_date ?? null,
-    url: data.url ?? null,
-    notes: data.notes ?? null,
-    // Optional fields handling
-    salary_type: data.salary_type,
-    application_deadline: data.application_deadline ?? null,
-    interview_prep: data.interview_prep ?? null,
-    research_notes: data.research_notes ?? null,
-    tags: data.tags
   };
 
-  apps.push(newApp);
-  await fs.writeFile(DATA_FILE_PATH, JSON.stringify(apps, null, 4));
-  return newApp;
+  applications.push(newApplication);
+  saveApplications(applications);
+
+  return newApplication;
 }
 
-export async function updateApplication(id: string, updates: Partial<ApplicationFormData>): Promise<Application | null> {
-  const apps = await getApplications();
-  const index = apps.findIndex(app => app.id === id);
+/**
+ * Updates an existing application
+ */
+export function updateApplication(id: string, data: Partial<Application>): Application | null {
+  const applications = getAllApplications();
+  const index = applications.findIndex(app => app.id === id);
 
-  if (index === -1) return null;
+  if (index === -1) {
+    return null;
+  }
 
-  const currentApp = apps[index];
-  const updatedApp: Application = {
-    ...currentApp,
-    ...updates,
-    id, // Ensure ID doesn't change
-    updated_at: new Date().toISOString()
+  const updatedApplication: Application = {
+    ...applications[index],
+    ...data,
+    id, // Ensure ID cannot be changed
+    updated_at: new Date().toISOString(),
   };
 
-  apps[index] = updatedApp;
-  await fs.writeFile(DATA_FILE_PATH, JSON.stringify(apps, null, 4));
-  return updatedApp;
+  applications[index] = updatedApplication;
+  saveApplications(applications);
+
+  return updatedApplication;
 }
 
-export async function deleteApplication(id: string): Promise<boolean> {
-  const apps = await getApplications();
-  const filteredApps = apps.filter(app => app.id !== id);
+/**
+ * Deletes an application
+ */
+export function deleteApplication(id: string): boolean {
+  const applications = getAllApplications();
+  const filteredApps = applications.filter(app => app.id !== id);
 
-  if (filteredApps.length === apps.length) return false;
+  if (filteredApps.length === applications.length) {
+    return false; // No application was deleted
+  }
 
-  await fs.writeFile(DATA_FILE_PATH, JSON.stringify(filteredApps, null, 4));
+  saveApplications(filteredApps);
   return true;
+}
+
+/**
+ * Searches applications by company or position
+ */
+export function searchApplications(query: string): Application[] {
+  const applications = getAllApplications();
+  const lowerQuery = query.toLowerCase();
+
+  return applications.filter(
+    app =>
+      app.company.toLowerCase().includes(lowerQuery) ||
+      app.position.toLowerCase().includes(lowerQuery)
+  );
+}
+
+/**
+ * Gets data file path (for debugging)
+ */
+export function getDataFilePath(): string {
+  return DATA_FILE_PATH;
 }

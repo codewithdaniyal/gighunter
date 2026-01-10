@@ -1,675 +1,563 @@
-"use client"
+'use client';
 
-import * as React from "react"
-import Link from "next/link"
-import { useParams, useRouter } from "next/navigation"
-import {
-  ArrowLeft,
-  Building,
-  Briefcase,
-  Calendar,
-  Clock,
-  Edit,
-  ExternalLink,
-  Globe,
-  Trash2,
-  History,
-  AlertCircle,
-  Share2,
-  MessageSquare,
-  Lightbulb,
-  FileText,
-  Tag,
-  ChevronRight,
-  DollarSign,
-} from "lucide-react"
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
-import { Button } from "@/components/ui/button"
-import { Badge } from "@/components/ui/badge"
-import { Textarea } from "@/components/ui/textarea"
-import { Separator } from "@/components/ui/separator"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog"
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogFooter,
-} from "@/components/ui/dialog"
-import { cn, formatCurrency, formatDate, getStatusBgLight, getStatusBgDark, getDaysUntil } from "@/lib/utils"
-import { STATUSES, STATUS_FLOW, type Application, type Status } from "@/types"
-import { StatusBadge } from "@/components/applications/status-badge"
+import { useState, useEffect } from 'react';
+import { useRouter } from 'next/navigation';
+import { useForm } from 'react-hook-form';
+import { z } from 'zod';
+import { Application, ApplicationFormData, Platform, Status, SalaryType } from '@/lib/types';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { StatusBadge } from '@/components/status-badge';
+import { Badge } from '@/components/ui/badge';
+import { ArrowLeft, Save, Trash2, ExternalLink, Calendar, Briefcase, DollarSign, MapPin, Building2 } from 'lucide-react';
+import Link from 'next/link';
+import { format } from 'date-fns';
 
-const statusTimeline = [
-  { status: "Applied", date: null, completed: false },
-  { status: "Screening", date: null, completed: false },
-  { status: "Interview", date: null, completed: false },
-  { status: "Technical Test", date: null, completed: false },
-  { status: "Offer", date: null, completed: false },
-  { status: "Accepted", date: null, completed: false },
-]
+// Simplified schema for form inputs - all string types
+const applicationSchema = z.object({
+  company: z.string().min(1, 'Company is required'),
+  position: z.string().min(1, 'Position is required'),
+  platform: z.enum(['LinkedIn', 'Upwork', 'Fiverr', 'Indeed', 'Direct', 'Other']),
+  salary_min: z.string().optional(),
+  salary_max: z.string().optional(),
+  currency: z.string().optional(),
+  salary_type: z.enum(['hourly', 'daily', 'monthly', 'yearly']).optional(),
+  status: z.enum(['Applied', 'Screening', 'Interview', 'Offer', 'Accepted', 'Rejected']),
+  date_applied: z.string().min(1, 'Date applied is required'),
+  follow_up_date: z.string().optional(),
+  application_deadline: z.string().optional(),
+  notes: z.string().optional(),
+  url: z.string().optional(),
+  interview_prep: z.string().optional(),
+  research_notes: z.string().optional(),
+});
 
-export default function ApplicationDetailPage() {
-  const params = useParams()
-  const router = useRouter()
-  const [application, setApplication] = React.useState<Application | null>(null)
-  const [loading, setLoading] = React.useState(true)
-  const [notes, setNotes] = React.useState("")
-  const [interviewPrep, setInterviewPrep] = React.useState("")
-  const [researchNotes, setResearchNotes] = React.useState("")
-  const [deleteDialogOpen, setDeleteDialogOpen] = React.useState(false)
-  const [statusDialogOpen, setStatusDialogOpen] = React.useState(false)
-  const [shareDialogOpen, setShareDialogOpen] = React.useState(false)
-  const [newStatus, setNewStatus] = React.useState<string>("Applied")
-  const [isDeleting, setIsDeleting] = React.useState(false)
+type ApplicationFormValues = z.infer<typeof applicationSchema>;
 
-  React.useEffect(() => {
-    if (!params.id) return
-    fetch(`/api/applications/${params.id}`)
-      .then(res => {
-         if (!res.ok) throw new Error("Not found")
-         return res.json()
-      })
-      .then(data => {
-         setApplication(data)
-         setNotes(data.notes || "")
-         setInterviewPrep(data.interview_prep || "")
-         setResearchNotes(data.research_notes || "")
-         setNewStatus(data.status)
-      })
-      .catch(err => {
-         console.error(err)
-         router.push('/applications')
-      })
-      .finally(() => setLoading(false))
-  }, [params.id, router])
+export default function ApplicationDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  const router = useRouter();
+  const [resolvedParams, setResolvedParams] = useState<{ id: string } | null>(null);
+  const [application, setApplication] = useState<Application | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isEditing, setIsEditing] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  if (loading) return <div className="p-8 text-center text-muted-foreground">Loading...</div>
+  const {
+    register,
+    handleSubmit,
+    setValue,
+    watch,
+    reset,
+    formState: { errors },
+  } = useForm<ApplicationFormValues>({
+  });
 
-  if (!application) return <div className="p-8 text-center text-muted-foreground">Application not found</div>
+  useEffect(() => {
+    params.then(setResolvedParams);
+  }, [params]);
 
-  const currentStatusIndex = STATUS_FLOW.indexOf(application.status as Status)
-  const canAdvance = currentStatusIndex < STATUS_FLOW.length - 1
-  const daysUntilFollowUp = application.follow_up_date
-    ? getDaysUntil(application.follow_up_date)
-    : null
-  const daysUntilDeadline = application.application_deadline
-    ? getDaysUntil(application.application_deadline)
-    : null
-
-  const updateApplication = async (updates: Partial<Application>) => {
-      try {
-        const res = await fetch(`/api/applications/${application.id}`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(updates)
-        })
-        if (res.ok) {
-            const updated = await res.json()
-            setApplication(updated)
-            return updated
-        }
-      } catch (e) {
-        console.error("Failed to update", e)
-      }
-      return null
-  }
-
-  const handleStatusChange = async () => {
-    await updateApplication({ status: newStatus as Status })
-    setStatusDialogOpen(false)
-  }
-
-  const handleAdvanceStatus = async () => {
-    if (canAdvance) {
-      const nextStatus = STATUS_FLOW[currentStatusIndex + 1]
-      await updateApplication({ status: nextStatus })
-      setNewStatus(nextStatus)
+  useEffect(() => {
+    if (resolvedParams) {
+      loadApplication(resolvedParams.id);
     }
-  }
+  }, [resolvedParams]);
 
-  // Debouncing could be added here, but direct call for simplicity
-  const handleSaveNotes = async (field: string, value: string) => {
-    // Only update local state if needed? already handled by textarea onChange
-    // This is called onChange
-    // We should debouce this or only save on blur.
-    // Implementing save on blur would be better UX for API
-    // converting to save on blur:
-    // This function will be called onBlur
-    await updateApplication({ [field]: value })
-  }
+  const loadApplication = async (id: string) => {
+    try {
+      setIsLoading(true);
+      const response = await fetch(`/api/applications/${id}`);
+      if (!response.ok) {
+        throw new Error('Application not found');
+      }
+      const data = await response.json();
+      setApplication(data);
+      // Reset form with application data, converting numbers to strings
+      reset({
+        company: data.company || '',
+        position: data.position || '',
+        platform: data.platform || 'Other',
+        salary_min: data.salary_min?.toString() || '',
+        salary_max: data.salary_max?.toString() || '',
+        currency: data.currency || 'USD',
+        salary_type: data.salary_type,
+        status: data.status || 'Applied',
+        date_applied: data.date_applied || '',
+        follow_up_date: data.follow_up_date || '',
+        application_deadline: data.application_deadline || '',
+        notes: data.notes || '',
+        url: data.url || '',
+        interview_prep: data.interview_prep || '',
+        research_notes: data.research_notes || '',
+      });
+    } catch (err) {
+      setError('Failed to load application');
+      console.error(err);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const onSubmit = async (data: ApplicationFormValues) => {
+    if (!resolvedParams) return;
+
+    try {
+      setIsSaving(true);
+      setError(null);
+
+      const formData: ApplicationFormData = {
+        company: data.company,
+        position: data.position,
+        platform: data.platform,
+        date_applied: data.date_applied,
+        salary_min: data.salary_min ? parseFloat(data.salary_min) : undefined,
+        salary_max: data.salary_max ? parseFloat(data.salary_max) : undefined,
+        currency: data.currency || 'USD',
+        salary_type: data.salary_type,
+        status: data.status,
+        follow_up_date: data.follow_up_date || undefined,
+        application_deadline: data.application_deadline || undefined,
+        notes: data.notes || undefined,
+        url: data.url || undefined,
+        interview_prep: data.interview_prep || undefined,
+        research_notes: data.research_notes || undefined,
+        tags: application?.tags || [],
+      };
+
+      const response = await fetch(`/api/applications/${resolvedParams.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(formData),
+      });
+
+      if (!response.ok) {
+        throw new Error('Failed to update application');
+      }
+
+      const updated = await response.json();
+      setApplication(updated);
+      setIsEditing(false);
+    } catch (err) {
+      setError('An error occurred while updating the application');
+      console.error(err);
+    } finally {
+      setIsSaving(false);
+    }
+  };
 
   const handleDelete = async () => {
-    setIsDeleting(true)
-    try {
-        const res = await fetch(`/api/applications/${application.id}`, { method: 'DELETE' })
-        if (res.ok) {
-             router.push("/applications")
+    if (!resolvedParams) return;
+
+    if (window.confirm('Are you sure you want to delete this application? This action cannot be undone.')) {
+      try {
+        const response = await fetch(`/api/applications/${resolvedParams.id}`, {
+          method: 'DELETE',
+        });
+        if (response.ok) {
+          router.push('/applications');
+        } else {
+          setError('Failed to delete application');
         }
-    } catch (e) {
-        console.error(e)
-        setIsDeleting(false)
+      } catch (err) {
+        setError('An error occurred while deleting the application');
+        console.error(err);
+      }
     }
-  }
+  };
 
-  const handleShare = () => {
-    const shareData = {
-      title: `${application.position} at ${application.company}`,
-      text: `Check out my job application for ${application.position} at ${application.company}`,
-      url: window.location.href,
+  const handleCancel = () => {
+    if (application) {
+      reset({
+        company: application.company || '',
+        position: application.position || '',
+        platform: application.platform || 'Other',
+        salary_min: application.salary_min?.toString() || '',
+        salary_max: application.salary_max?.toString() || '',
+        currency: application.currency || 'USD',
+        salary_type: application.salary_type,
+        status: application.status || 'Applied',
+        date_applied: application.date_applied || '',
+        follow_up_date: application.follow_up_date || '',
+        application_deadline: application.application_deadline || '',
+        notes: application.notes || '',
+        url: application.url || '',
+        interview_prep: application.interview_prep || '',
+        research_notes: application.research_notes || '',
+      });
     }
-    if (navigator.share) {
-      navigator.share(shareData)
-    } else {
-      navigator.clipboard.writeText(window.location.href)
-      alert("Link copied to clipboard!")
-    }
-    setShareDialogOpen(false)
-  }
+    setIsEditing(false);
+    setError(null);
+  };
 
-  const renderTimeline = () => {
+  if (isLoading) {
     return (
-      <div className="relative">
-        <div className="absolute left-4 top-0 bottom-0 w-0.5 bg-muted" />
-        <div className="space-y-6">
-          {STATUS_FLOW.map((status, index) => {
-            // Simple logic: if curret status is index N, then 0..N are "completed" or "active"
-            // We don't have historical dates so we just show status flow
-            const isCompleted = index < currentStatusIndex
-            const isCurrent = index === currentStatusIndex
-            const isPast = index < currentStatusIndex
-
-            return (
-              <div key={status} className="relative flex items-start gap-4 pl-10">
-                <div
-                  className={cn(
-                    "absolute left-0 flex h-8 w-8 items-center justify-center rounded-full border-2 bg-background transition-colors z-10",
-                    isCompleted || isPast
-                      ? "border-green-500 bg-green-500 text-white"
-                      : isCurrent
-                      ? "border-primary bg-primary text-white"
-                      : "border-muted text-muted-foreground"
-                  )}
-                >
-                  {(isCompleted || isPast) && <Clock className="h-4 w-4" />}
-                  {isCurrent && !isCompleted && <Clock className="h-4 w-4" />}
-                </div>
-                <div className="flex-1">
-                  <div className="flex items-center gap-2">
-                    <span
-                      className={cn(
-                        "font-medium",
-                        isCurrent ? "text-primary" : "text-foreground"
-                      )}
-                    >
-                      {status}
-                    </span>
-                    {isCurrent && (
-                      <Badge className={cn(getStatusBgLight(status))}>
-                        Current
-                      </Badge>
-                    )}
-                  </div>
-                </div>
-              </div>
-            )
-          })}
-        </div>
+      <div className="flex items-center justify-center min-h-[400px]">
+        <p className="text-muted-foreground">Loading application...</p>
       </div>
-    )
+    );
   }
+
+  if (error && !application) {
+    return (
+      <div className="flex flex-col items-center justify-center min-h-[400px]">
+        <p className="text-destructive mb-4">{error}</p>
+        <Link href="/applications">
+          <Button variant="outline">Back to Applications</Button>
+        </Link>
+      </div>
+    );
+  }
+
+  if (!application) {
+    return null;
+  }
+
+  const formatDate = (dateString: string | null | undefined) => {
+    if (!dateString) return 'Not set';
+    return format(new Date(dateString), 'MMMM d, yyyy');
+  };
+
+  const formatSalary = (min?: number | null, max?: number | null, currency?: string) => {
+    if (!min && !max) return 'Not specified';
+    if (min && max && min === max) {
+      return `${currency} ${min.toLocaleString()}`;
+    }
+    if (min && max) {
+      return `${currency} ${min.toLocaleString()} - ${max.toLocaleString()}`;
+    }
+    return `${currency} ${(min || max)?.toLocaleString()}`;
+  };
 
   return (
-    <div className="max-w-5xl mx-auto space-y-6">
+    <div className="max-w-4xl mx-auto space-y-6">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
-        <div className="flex items-start gap-4">
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-4">
           <Link href="/applications">
             <Button variant="ghost" size="icon">
               <ArrowLeft className="h-5 w-5" />
             </Button>
           </Link>
           <div>
-            <div className="flex items-center gap-3 flex-wrap">
-              <h1 className="text-2xl sm:text-3xl font-bold">{application.position}</h1>
-              <StatusBadge status={application.status} />
-            </div>
-            <div className="flex items-center gap-2 mt-2 text-muted-foreground">
-              <Building className="h-4 w-4" />
-              <span className="font-medium">{application.company}</span>
-              <span className="text-muted-foreground">•</span>
-              <Globe className="h-4 w-4" />
-              <span>{application.platform}</span>
-            </div>
-
-            {application.tags && application.tags.length > 0 && (
-              <div className="flex items-center gap-2 mt-3">
-                <Tag className="h-4 w-4 text-muted-foreground" />
-                <div className="flex flex-wrap gap-1">
-                  {application.tags.map((tag) => (
-                    <Badge key={tag} variant="secondary" className="text-xs">
-                      {tag}
-                    </Badge>
-                  ))}
-                </div>
-              </div>
-            )}
+            <h1 className="text-3xl font-bold tracking-tight">{application.company}</h1>
+            <p className="text-muted-foreground">{application.position}</p>
           </div>
         </div>
-
-        <div className="flex gap-2 sm:flex-col lg:flex-row">
-          <Button variant="outline" onClick={() => setShareDialogOpen(true)} className="gap-2">
-            <Share2 className="h-4 w-4" />
-            Share
-          </Button>
-          <Link href={`/applications/${params.id}/edit`}>
-            <Button variant="outline" className="gap-2 w-full">
-              <Edit className="h-4 w-4" />
+        <div className="flex gap-2">
+          {!isEditing && (
+            <Button onClick={() => setIsEditing(true)}>
               Edit
             </Button>
-          </Link>
-          <Button
-            variant="destructive"
-            size="icon"
-            onClick={() => setDeleteDialogOpen(true)}
-          >
-            <Trash2 className="h-4 w-4" />
+          )}
+          <Button variant="destructive" onClick={handleDelete}>
+            <Trash2 className="h-4 w-4 mr-2" />
+            Delete
           </Button>
         </div>
       </div>
 
-      {/* Alerts */}
-      {(daysUntilFollowUp !== null && daysUntilFollowUp !== null && daysUntilFollowUp >= 0 && daysUntilFollowUp <= 7) ||
-      (daysUntilDeadline !== null && daysUntilDeadline !== null && daysUntilDeadline >= 0 && daysUntilDeadline <= 7) ? (
-        <div className="space-y-2">
-          {daysUntilFollowUp !== null && daysUntilFollowUp >= 0 && daysUntilFollowUp <= 7 && (
-            <Card className={cn(
-              "border-l-4",
-              daysUntilFollowUp <= 2 ? "border-l-red-500" : daysUntilFollowUp <= 4 ? "border-l-orange-500" : "border-l-yellow-500"
-            )}>
-              <CardContent className="p-4">
-                <div className="flex items-center gap-3">
-                  <Calendar className={cn(
-                    "h-5 w-5",
-                    daysUntilFollowUp <= 2 ? "text-red-500" : daysUntilFollowUp <= 4 ? "text-orange-500" : "text-yellow-500"
-                  )} />
-                  <div className="flex-1">
-                    <p className="font-medium">Follow-up Reminder</p>
-                    <p className="text-sm text-muted-foreground">
-                      {daysUntilFollowUp === 0
-                        ? "Follow-up is due today!"
-                        : daysUntilFollowUp === 1
-                        ? "Follow-up due tomorrow"
-                        : `Follow-up due in ${daysUntilFollowUp} days`}
-                    </p>
-                  </div>
-                  <Button variant="outline" size="sm">
-                    Mark Complete
-                  </Button>
-                </div>
-              </CardContent>
-            </Card>
-          )}
-
-          {daysUntilDeadline !== null && daysUntilDeadline >= 0 && daysUntilDeadline <= 7 && (
-            <Card className={cn(
-              "border-l-4",
-              daysUntilDeadline <= 2 ? "border-l-red-500" : daysUntilDeadline <= 4 ? "border-l-orange-500" : "border-l-yellow-500"
-            )}>
-              <CardContent className="p-4">
-                <div className="flex items-center gap-3">
-                  <AlertCircle className={cn(
-                    "h-5 w-5",
-                    daysUntilDeadline <= 2 ? "text-red-500" : daysUntilDeadline <= 4 ? "text-orange-500" : "text-yellow-500"
-                  )} />
-                  <div className="flex-1">
-                    <p className="font-medium">Application Deadline</p>
-                    <p className="text-sm text-muted-foreground">
-                      {daysUntilDeadline === 0
-                        ? "Deadline is today!"
-                        : daysUntilDeadline === 1
-                        ? "Deadline is tomorrow"
-                        : `Deadline in ${daysUntilDeadline} days`}
-                    </p>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          )}
+      {error && (
+        <div className="bg-destructive/10 text-destructive p-4 rounded-lg">
+          {error}
         </div>
-      ) : null}
+      )}
 
-      {/* Main Content Grid */}
-      <div className="grid gap-6 lg:grid-cols-3">
-        {/* Left Column - Details & Notes */}
-        <div className="lg:col-span-2 space-y-6">
-          {/* Quick Stats */}
-          <div className="grid gap-4 sm:grid-cols-3">
-            <Card>
-              <CardContent className="p-4">
-                <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-blue-100 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400">
-                    <Calendar className="h-5 w-5" />
-                  </div>
-                  <div>
-                    <p className="text-xs text-muted-foreground">Applied</p>
-                    <p className="font-semibold">{formatDate(application.date_applied)}</p>
-                  </div>
+      {isEditing ? (
+        <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
+          <Card>
+            <CardHeader>
+              <CardTitle>Basic Information</CardTitle>
+              <CardDescription>Details about the job and company</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="grid gap-4 md:grid-cols-2">
+                <div className="space-y-2">
+                  <Label htmlFor="company">Company *</Label>
+                  <Input id="company" {...register('company')} />
+                  {errors.company && (
+                    <p className="text-sm text-destructive">{errors.company.message}</p>
+                  )}
                 </div>
-              </CardContent>
-            </Card>
+                <div className="space-y-2">
+                  <Label htmlFor="position">Position *</Label>
+                  <Input id="position" {...register('position')} />
+                  {errors.position && (
+                    <p className="text-sm text-destructive">{errors.position.message}</p>
+                  )}
+                </div>
+              </div>
 
-            <Card>
-              <CardContent className="p-4">
-                <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-green-100 text-green-600 dark:bg-green-900/30 dark:text-green-400">
-                    <DollarSign className="h-5 w-5" />
-                  </div>
-                  <div>
-                    <p className="text-xs text-muted-foreground">Salary Range</p>
-                    <p className="font-semibold">
-                      {application.salary_min
-                        ? `${formatCurrency(application.salary_min)} - ${formatCurrency(application.salary_max)}`
-                        : "Not specified"}
-                    </p>
-                    {application.salary_type && application.salary_type !== "yearly" && (
-                      <p className="text-xs text-muted-foreground capitalize">
-                        {application.salary_type}
-                      </p>
-                    )}
-                  </div>
+              <div className="grid gap-4 md:grid-cols-2">
+                <div className="space-y-2">
+                  <Label htmlFor="platform">Platform *</Label>
+                  <Select value={watch('platform')} onValueChange={(value) => setValue('platform', value as Platform)}>
+                    <SelectTrigger id="platform">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="LinkedIn">LinkedIn</SelectItem>
+                      <SelectItem value="Upwork">Upwork</SelectItem>
+                      <SelectItem value="Fiverr">Fiverr</SelectItem>
+                      <SelectItem value="Indeed">Indeed</SelectItem>
+                      <SelectItem value="Direct">Direct</SelectItem>
+                      <SelectItem value="Other">Other</SelectItem>
+                    </SelectContent>
+                  </Select>
                 </div>
-              </CardContent>
-            </Card>
+                <div className="space-y-2">
+                  <Label htmlFor="url">Job URL</Label>
+                  <Input id="url" type="url" {...register('url')} />
+                </div>
+              </div>
+            </CardContent>
+          </Card>
 
-            <Card>
-              <CardContent className="p-4">
-                <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-purple-100 text-purple-600 dark:bg-purple-900/30 dark:text-purple-400">
-                    <Globe className="h-5 w-5" />
-                  </div>
-                  <div>
-                    <p className="text-xs text-muted-foreground">Platform</p>
-                    <p className="font-semibold">{application.platform}</p>
-                  </div>
+          <Card>
+            <CardHeader>
+              <CardTitle>Application Details</CardTitle>
+              <CardDescription>Dates and status of your application</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="grid gap-4 md:grid-cols-2">
+                <div className="space-y-2">
+                  <Label htmlFor="date_applied">Date Applied *</Label>
+                  <Input id="date_applied" type="date" {...register('date_applied')} />
+                  {errors.date_applied && (
+                    <p className="text-sm text-destructive">{errors.date_applied.message}</p>
+                  )}
                 </div>
-              </CardContent>
-            </Card>
+                <div className="space-y-2">
+                  <Label htmlFor="status">Status</Label>
+                  <Select value={watch('status')} onValueChange={(value) => setValue('status', value as Status)}>
+                    <SelectTrigger id="status">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="Applied">Applied</SelectItem>
+                      <SelectItem value="Screening">Screening</SelectItem>
+                      <SelectItem value="Interview">Interview</SelectItem>
+                      <SelectItem value="Offer">Offer</SelectItem>
+                      <SelectItem value="Accepted">Accepted</SelectItem>
+                      <SelectItem value="Rejected">Rejected</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+
+              <div className="grid gap-4 md:grid-cols-2">
+                <div className="space-y-2">
+                  <Label htmlFor="follow_up_date">Follow-up Date</Label>
+                  <Input id="follow_up_date" type="date" {...register('follow_up_date')} />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="application_deadline">Application Deadline</Label>
+                  <Input id="application_deadline" type="date" {...register('application_deadline')} />
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Salary Information</CardTitle>
+              <CardDescription>Optional compensation details</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="grid gap-4 md:grid-cols-3">
+                <div className="space-y-2">
+                  <Label htmlFor="salary_min">Minimum Salary</Label>
+                  <Input id="salary_min" type="number" {...register('salary_min')} />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="salary_max">Maximum Salary</Label>
+                  <Input id="salary_max" type="number" {...register('salary_max')} />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="currency">Currency</Label>
+                  <Input id="currency" {...register('currency')} />
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="salary_type">Salary Type</Label>
+                <Select value={watch('salary_type')} onValueChange={(value) => setValue('salary_type', value as SalaryType)}>
+                  <SelectTrigger id="salary_type">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="hourly">Hourly</SelectItem>
+                    <SelectItem value="daily">Daily</SelectItem>
+                    <SelectItem value="monthly">Monthly</SelectItem>
+                    <SelectItem value="yearly">Yearly</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Notes & Research</CardTitle>
+              <CardDescription>Additional information about this application</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="space-y-2">
+                <Label htmlFor="notes">Notes</Label>
+                <Textarea id="notes" rows={3} {...register('notes')} />
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="interview_prep">Interview Preparation</Label>
+                <Textarea id="interview_prep" rows={3} {...register('interview_prep')} />
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="research_notes">Research Notes</Label>
+                <Textarea id="research_notes" rows={3} {...register('research_notes')} />
+              </div>
+            </CardContent>
+          </Card>
+
+          <div className="flex justify-end gap-4">
+            <Button variant="outline" type="button" onClick={handleCancel}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={isSaving}>
+              <Save className="h-4 w-4 mr-2" />
+              {isSaving ? 'Saving...' : 'Save Changes'}
+            </Button>
           </div>
+        </form>
+      ) : (
+        <div className="space-y-6">
+          {/* Overview Card */}
+          <Card>
+            <CardHeader>
+              <div className="flex items-start justify-between">
+                <div>
+                  <CardTitle>Overview</CardTitle>
+                  <CardDescription>Application summary</CardDescription>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Badge variant="outline">{application.platform}</Badge>
+                  <StatusBadge status={application.status} />
+                </div>
+              </div>
+            </CardHeader>
+            <CardContent className="grid gap-4 md:grid-cols-2">
+              <div className="flex items-center gap-3">
+                <Building2 className="h-5 w-5 text-muted-foreground" />
+                <div>
+                  <p className="text-sm text-muted-foreground">Company</p>
+                  <p className="font-medium">{application.company}</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-3">
+                <Briefcase className="h-5 w-5 text-muted-foreground" />
+                <div>
+                  <p className="text-sm text-muted-foreground">Position</p>
+                  <p className="font-medium">{application.position}</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-3">
+                <Calendar className="h-5 w-5 text-muted-foreground" />
+                <div>
+                  <p className="text-sm text-muted-foreground">Date Applied</p>
+                  <p className="font-medium">{formatDate(application.date_applied)}</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-3">
+                <DollarSign className="h-5 w-5 text-muted-foreground" />
+                <div>
+                  <p className="text-sm text-muted-foreground">Salary</p>
+                  <p className="font-medium">{formatSalary(application.salary_min, application.salary_max, application.currency)}</p>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
 
-          {/* Job URL */}
-          {application.url && (
+          {/* Dates Card */}
+          <Card>
+            <CardHeader>
+              <CardTitle>Important Dates</CardTitle>
+              <CardDescription>Timeline for this application</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="grid gap-4 md:grid-cols-2">
+                <div>
+                  <p className="text-sm text-muted-foreground mb-1">Date Applied</p>
+                  <p className="font-medium">{formatDate(application.date_applied)}</p>
+                </div>
+                <div>
+                  <p className="text-sm text-muted-foreground mb-1">Follow-up Date</p>
+                  <p className={`font-medium ${application.follow_up_date && new Date(application.follow_up_date) < new Date() ? 'text-red-500' : ''}`}>
+                    {formatDate(application.follow_up_date)}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-sm text-muted-foreground mb-1">Application Deadline</p>
+                  <p className="font-medium">{formatDate(application.application_deadline)}</p>
+                </div>
+                <div>
+                  <p className="text-sm text-muted-foreground mb-1">Created</p>
+                  <p className="font-medium">{formatDate(application.created_at)}</p>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Notes Card */}
+          {(application.notes || application.interview_prep || application.research_notes) && (
             <Card>
               <CardHeader>
-                <CardTitle className="text-base flex items-center gap-2">
-                  <Globe className="h-4 w-4" />
-                  Job Posting
-                </CardTitle>
+                <CardTitle>Notes</CardTitle>
+                <CardDescription>Additional information</CardDescription>
               </CardHeader>
-              <CardContent>
+              <CardContent className="space-y-4">
+                {application.notes && (
+                  <div>
+                    <p className="text-sm font-medium mb-2">General Notes</p>
+                    <p className="text-sm text-muted-foreground whitespace-pre-wrap">{application.notes}</p>
+                  </div>
+                )}
+                {application.interview_prep && (
+                  <div>
+                    <p className="text-sm font-medium mb-2">Interview Preparation</p>
+                    <p className="text-sm text-muted-foreground whitespace-pre-wrap">{application.interview_prep}</p>
+                  </div>
+                )}
+                {application.research_notes && (
+                  <div>
+                    <p className="text-sm font-medium mb-2">Research Notes</p>
+                    <p className="text-sm text-muted-foreground whitespace-pre-wrap">{application.research_notes}</p>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          )}
+
+          {/* External Link */}
+          {application.url && (
+            <Card>
+              <CardContent className="pt-6">
                 <a
                   href={application.url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex items-center gap-2 text-primary hover:underline break-all"
+                  className="flex items-center justify-center gap-2 text-primary hover:underline"
                 >
-                  {application.url}
-                  <ExternalLink className="h-4 w-4 shrink-0" />
+                  <ExternalLink className="h-4 w-4" />
+                  View Job Posting
                 </a>
               </CardContent>
             </Card>
           )}
-
-          {/* Notes Tabs */}
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">Notes & Research</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <Tabs defaultValue="notes" className="w-full">
-                <TabsList className="w-full justify-start mb-4">
-                  <TabsTrigger value="notes" className="gap-2">
-                    <MessageSquare className="h-4 w-4" />
-                    Notes
-                  </TabsTrigger>
-                  <TabsTrigger value="interview" className="gap-2">
-                    <Lightbulb className="h-4 w-4" />
-                    Interview Prep
-                  </TabsTrigger>
-                  <TabsTrigger value="research" className="gap-2">
-                    <FileText className="h-4 w-4" />
-                    Research
-                  </TabsTrigger>
-                </TabsList>
-
-                <TabsContent value="notes" className="mt-0">
-                  <Textarea
-                    value={notes}
-                    onChange={(e) => setNotes(e.target.value)}
-                    onBlur={(e) => handleSaveNotes("notes", e.target.value)}
-                    placeholder="Add general notes about this application..."
-                    rows={6}
-                    className="resize-none"
-                  />
-                  <p className="text-xs text-muted-foreground mt-2 text-right">Saved automatically on blur</p>
-                </TabsContent>
-
-                <TabsContent value="interview" className="mt-0">
-                  <Textarea
-                    value={interviewPrep}
-                    onChange={(e) => setInterviewPrep(e.target.value)}
-                    onBlur={(e) => handleSaveNotes("interview_prep", e.target.value)}
-                    placeholder="Add interview preparation notes, common questions, talking points..."
-                    rows={6}
-                    className="resize-none"
-                  />
-                  <p className="text-xs text-muted-foreground mt-2 text-right">Saved automatically on blur</p>
-                </TabsContent>
-
-                <TabsContent value="research" className="mt-0">
-                  <Textarea
-                    value={researchNotes}
-                    onChange={(e) => setResearchNotes(e.target.value)}
-                    onBlur={(e) => handleSaveNotes("research_notes", e.target.value)}
-                    placeholder="Add research notes about the company, role, industry..."
-                    rows={6}
-                    className="resize-none"
-                  />
-                  <p className="text-xs text-muted-foreground mt-2 text-right">Saved automatically on blur</p>
-                </TabsContent>
-              </Tabs>
-            </CardContent>
-          </Card>
         </div>
-
-        {/* Right Column - Actions & Timeline */}
-        <div className="space-y-6">
-          {/* Quick Actions */}
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">Quick Actions</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-2">
-              <Button
-                className="w-full justify-between"
-                onClick={() => setStatusDialogOpen(true)}
-              >
-                 Change Status
-                 <ChevronRight className="h-4 w-4" />
-              </Button>
-              {canAdvance && (
-                <Button
-                  className="w-full justify-between"
-                  onClick={handleAdvanceStatus}
-                  variant="secondary"
-                >
-                  Advance to {STATUS_FLOW[currentStatusIndex + 1]}
-                  <ChevronRight className="h-4 w-4" />
-                </Button>
-              )}
-            </CardContent>
-          </Card>
-
-          {/* Status Timeline */}
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base flex items-center gap-2">
-                <History className="h-4 w-4" />
-                Status Timeline
-              </CardTitle>
-            </CardHeader>
-            <CardContent>{renderTimeline()}</CardContent>
-          </Card>
-
-          {/* Contact Info */}
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base flex items-center gap-2">
-                <Building className="h-4 w-4" />
-                Application Info
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              <div>
-                <p className="text-xs text-muted-foreground">Company</p>
-                <p className="font-medium">{application.company}</p>
-              </div>
-              <Separator />
-              <div>
-                <p className="text-xs text-muted-foreground">Position</p>
-                <p className="font-medium">{application.position}</p>
-              </div>
-              <Separator />
-              <div>
-                <p className="text-xs text-muted-foreground">Platform</p>
-                <p className="font-medium">{application.platform}</p>
-              </div>
-              <Separator />
-              <div>
-                <p className="text-xs text-muted-foreground">Applied On</p>
-                <p className="font-medium">{formatDate(application.date_applied)}</p>
-              </div>
-              <Separator />
-              <div>
-                <p className="text-xs text-muted-foreground">Last Updated</p>
-                <p className="font-medium">{formatDate(application.updated_at)}</p>
-              </div>
-              {application.application_deadline && (
-                <>
-                  <Separator />
-                  <div>
-                    <p className="text-xs text-muted-foreground">Deadline</p>
-                    <p className="font-medium text-orange-600">
-                      {formatDate(application.application_deadline)}
-                    </p>
-                  </div>
-                </>
-              )}
-            </CardContent>
-          </Card>
-        </div>
-      </div>
-
-      {/* Delete Confirmation Dialog */}
-      <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete Application</AlertDialogTitle>
-            <AlertDialogDescription>
-              Are you sure you want to delete this application for {application.position} at {application.company}?
-              This action cannot be undone.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={handleDelete}
-              className="bg-red-600 hover:bg-red-700"
-              disabled={isDeleting}
-            >
-              {isDeleting ? "Deleting..." : "Delete"}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-
-      {/* Status Update Dialog */}
-      <Dialog open={statusDialogOpen} onOpenChange={setStatusDialogOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Update Application Status</DialogTitle>
-          </DialogHeader>
-          <div className="py-4">
-            <Select value={newStatus} onValueChange={setNewStatus}>
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {STATUSES.map((status) => (
-                  <SelectItem key={status} value={status}>
-                    <div className="flex items-center gap-2">
-                      <Badge className={cn("w-20 justify-center", getStatusBgDark(status))}>
-                        {status}
-                      </Badge>
-                    </div>
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setStatusDialogOpen(false)}>
-              Cancel
-            </Button>
-            <Button onClick={handleStatusChange}>Update Status</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Share Dialog */}
-      <Dialog open={shareDialogOpen} onOpenChange={setShareDialogOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Share Application</DialogTitle>
-          </DialogHeader>
-          <div className="py-4">
-            <p className="text-sm text-muted-foreground mb-4">
-              Share this job application with others.
-            </p>
-            <div className="p-4 bg-muted rounded-lg">
-              <p className="font-medium">{application.position}</p>
-              <p className="text-sm text-muted-foreground">{application.company}</p>
-              <p className="text-xs text-muted-foreground mt-2">{application.platform}</p>
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setShareDialogOpen(false)}>
-              Cancel
-            </Button>
-            <Button onClick={handleShare}>
-              <Share2 className="h-4 w-4 mr-2" />
-              Share
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      )}
     </div>
-  )
+  );
 }

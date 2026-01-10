@@ -1,107 +1,36 @@
-# GigHunter Frontend
-
-A modern, user-friendly web interface for the GigHunter job application tracker built with Next.js 14, React, and Tailwind CSS.
-
-## Features
-
-- **Dashboard** - Overview of your job search with key metrics and quick actions
-- **Applications** - List and manage all your job applications with search, filter, and sort
-- **Add/Edit Forms** - Multi-step forms with validation for adding new applications
-- **Application Details** - Full view of each application with status timeline and notes
-- **Analytics** - Comprehensive charts and metrics to track your job search performance
-
-## Tech Stack
-
-- **Framework**: Next.js 14 (App Router)
-- **UI**: React 18 with TypeScript
-- **Styling**: Tailwind CSS
-- **Components**: shadcn/ui
-- **Icons**: Lucide React
-- **Charts**: Recharts
-- **Forms**: React Hook Form with Zod validation
+This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
 ## Getting Started
 
-### Prerequisites
-
-- Node.js 18+
-- npm or yarn
-
-### Installation
+First, run the development server:
 
 ```bash
-# Navigate to frontend directory
-cd frontend
-
-# Install dependencies
-npm install
-
-# Run development server
 npm run dev
+# or
+yarn dev
+# or
+pnpm dev
+# or
+bun dev
 ```
 
-The app will be available at `http://localhost:3000`
+Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
 
-## Project Structure
+You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
 
-```
-frontend/
-├── app/
-│   ├── layout.tsx          # Root layout with providers
-│   ├── page.tsx            # Dashboard page
-│   ├── globals.css         # Global styles
-│   ├── applications/
-│   │   ├── page.tsx        # Applications list
-│   │   ├── new/page.tsx    # Add application form
-│   │   └── [id]/
-│   │       ├── page.tsx    # Application detail
-│   │       └── edit/page.tsx # Edit application
-│   ├── analytics/
-│   │   └── page.tsx        # Analytics page
-│   └── api/
-│       └── ...             # API routes
-├── components/
-│   ├── ui/                 # shadcn/ui components
-│   ├── layout/             # Layout components
-│   └── ...                 # Feature components
-├── hooks/                  # Custom React hooks
-├── lib/                    # Utility functions
-└── types/                  # TypeScript types
-```
+This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
 
-## Color System
+## Learn More
 
-The app uses a status-based color coding system:
+To learn more about Next.js, take a look at the following resources:
 
-| Status | Color |
-|--------|-------|
-| Applied | Blue |
-| Screening | Purple |
-| Interview | Yellow |
-| Technical Test | Orange |
-| Offer | Green |
-| Accepted | Emerald |
-| Rejected | Red |
-| Withdrawn | Gray |
+- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
+- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
 
-## Keyboard Shortcuts
+You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
 
-- `n` - New application
-- `/` - Search
-- `Esc` - Close modal/dialog
+## Deploy on Vercel
 
-## Development
+The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
 
-```bash
-# Run development server
-npm run dev
-
-# Build for production
-npm run build
-
-# Start production server
-npm start
-
-# Lint code
-npm run lint
-```
+Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.

@@ -1,59 +1,118 @@
-import { NextResponse } from "next/server"
-import { getApplications } from "@/lib/json-storage"
-import { ApplicationStats, Status, Platform } from "@/types"
+import { NextRequest, NextResponse } from 'next/server';
+import { getAllApplications } from '@/lib/json-storage';
+import { Application, AnalyticsData, Status, Platform } from '@/lib/types';
 
+// GET /api/analytics - Get analytics statistics
 export async function GET() {
   try {
-    const applications = await getApplications()
+    const applications = getAllApplications();
 
-    const total = applications.length
-    const active = applications.filter(app =>
-      !["Rejected", "Withdrawn", "Accepted"].includes(app.status)
-    ).length
+    // Calculate total
+    const total = applications.length;
 
-    const byStatus = applications.reduce((acc, app) => {
-      acc[app.status] = (acc[app.status] || 0) + 1
-      return acc
-    }, {} as Record<Status, number>)
+    // Calculate by status
+    const byStatus: Record<Status, number> = {
+      Applied: 0,
+      Screening: 0,
+      Interview: 0,
+      Offer: 0,
+      Accepted: 0,
+      Rejected: 0,
+    };
 
-    const byPlatform = applications.reduce((acc, app) => {
-      acc[app.platform] = (acc[app.platform] || 0) + 1
-      return acc
-    }, {} as Record<Platform, number>)
+    // Calculate by platform
+    const byPlatform: Record<Platform, number> = {
+      LinkedIn: 0,
+      Upwork: 0,
+      Fiverr: 0,
+      Indeed: 0,
+      Direct: 0,
+      Other: 0,
+    };
 
-    let salarySum = 0
-    let salaryCount = 0
-    applications.forEach(app => {
-      if (app.salary_min || app.salary_max) {
-        const min = app.salary_min || app.salary_max || 0
-        const max = app.salary_max || app.salary_min || 0
-        const avg = (min + max) / 2
-        // We assume salaries are roughly comparable (e.g. all yearly) for this simple calculation
-        // In a real app we'd normalize by salary_type and currency
-        salarySum += avg
-        salaryCount++
+    // Collect all salary values
+    const salaries: number[] = [];
+
+    // Calculate platform success rates
+    const platformStats: Record<Platform, { total: number; interviews: number; offers: number }> = {
+      LinkedIn: { total: 0, interviews: 0, offers: 0 },
+      Upwork: { total: 0, interviews: 0, offers: 0 },
+      Fiverr: { total: 0, interviews: 0, offers: 0 },
+      Indeed: { total: 0, interviews: 0, offers: 0 },
+      Direct: { total: 0, interviews: 0, offers: 0 },
+      Other: { total: 0, interviews: 0, offers: 0 },
+    };
+
+    applications.forEach((app) => {
+      // Count by status
+      byStatus[app.status]++;
+
+      // Count by platform
+      byPlatform[app.platform]++;
+
+      // Collect salaries
+      if (app.salary_min) salaries.push(app.salary_min);
+      if (app.salary_max) salaries.push(app.salary_max);
+
+      // Platform success rates
+      const stats = platformStats[app.platform];
+      stats.total++;
+      if (
+        app.status === 'Interview' ||
+        app.status === 'Offer' ||
+        app.status === 'Accepted'
+      ) {
+        stats.interviews++;
       }
-    })
-    const avgSalary = salaryCount > 0 ? salarySum / salaryCount : 0
+      if (app.status === 'Offer' || app.status === 'Accepted') {
+        stats.offers++;
+      }
+    });
 
-    const offers = applications.filter(app => ["Offer", "Accepted"].includes(app.status)).length
-    const successRate = total > 0 ? (offers / total) * 100 : 0
+    // Calculate salary statistics
+    const salaryStats = {
+      avg: salaries.length > 0 ? salaries.reduce((a, b) => a + b, 0) / salaries.length : 0,
+      min: salaries.length > 0 ? Math.min(...salaries) : 0,
+      max: salaries.length > 0 ? Math.max(...salaries) : 0,
+      count: salaries.length,
+    };
 
-    const stats: ApplicationStats = {
+    // Calculate platform success rates
+    const platformSuccessRates: Record<
+      string,
+      { total: number; interview_rate: number; offer_rate: number }
+    > = {};
+
+    Object.entries(platformStats).forEach(([platform, stats]) => {
+      if (stats.total > 0) {
+        platformSuccessRates[platform] = {
+          total: stats.total,
+          interview_rate: (stats.interviews / stats.total) * 100,
+          offer_rate: (stats.offers / stats.total) * 100,
+        };
+      }
+    });
+
+    // Get recent applications (last 5, sorted by date_applied descending)
+    const recentApplications = [...applications]
+      .sort((a, b) => new Date(b.date_applied).getTime() - new Date(a.date_applied).getTime())
+      .slice(0, 5);
+
+    const analytics: AnalyticsData = {
       total,
-      active,
-      avgSalary,
-      successRate,
       byStatus,
-      byPlatform
-    }
+      byPlatform,
+      salaryStats,
+      platformSuccessRates,
+      recentApplications,
+    };
 
-    return NextResponse.json(stats)
+    return NextResponse.json(analytics);
   } catch (error) {
-    console.error("Error generating analytics:", error)
+    console.error('Error fetching analytics:', error);
     return NextResponse.json(
-      { error: "Failed to generate analytics" },
+      { error: 'Failed to fetch analytics' },
       { status: 500 }
-    )
+    );
   }
 }

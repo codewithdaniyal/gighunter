@@ -1,35 +1,33 @@
-import type { Metadata } from "next"
-import { Inter } from "next/font/google"
-import "./globals.css"
-import { MainLayout } from "@/components/layout/main-layout"
-import { ThemeProvider } from "@/components/theme-provider"
-import { ToastProvider2 } from "@/components/toast-provider"
+import type { Metadata } from "next";
+import { Inter } from "next/font/google";
+import "./globals.css";
+import { Header } from "@/components/layout/header";
 
-const inter = Inter({ subsets: ["latin"] })
+const inter = Inter({
+  subsets: ["latin"],
+  variable: "--font-inter",
+});
 
 export const metadata: Metadata = {
   title: "GigHunter - Job Application Tracker",
-  description: "Track and manage your job applications with ease. Monitor status, analyze trends, and land your dream job.",
-}
+  description: "Track your job applications and manage your job search",
+};
 
 export default function RootLayout({
   children,
 }: Readonly<{
-  children: React.ReactNode
+  children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" suppressHydrationWarning>
-      <body className={inter.className}>
-        <ThemeProvider
-          attribute="class"
-          defaultTheme="system"
-          enableSystem
-          disableTransitionOnChange
-        >
-          <ToastProvider2 />
-          <MainLayout>{children}</MainLayout>
-        </ThemeProvider>
+    <html lang="en">
+      <body className={`${inter.variable} font-sans antialiased`}>
+        <div className="min-h-screen bg-background">
+          <Header />
+          <main className="container py-6">
+            {children}
+          </main>
+        </div>
       </body>
     </html>
-  )
+  );
 }

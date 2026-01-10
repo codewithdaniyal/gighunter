@@ -1,182 +1,116 @@
-"use client"
-
-import * as React from "react"
-import Link from "next/link"
-import { Calendar, ChevronRight, ExternalLink, MoreHorizontal } from "lucide-react"
-import { Card, CardContent } from "@/components/ui/card"
-import { Button } from "@/components/ui/button"
-import { Badge } from "@/components/ui/badge"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
-import { cn, formatCurrency, formatDate, getStatusBgLight, calculateDaysAgo } from "@/lib/utils"
-import type { Application } from "@/types"
+import { Application } from '@/lib/types';
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { StatusBadge } from '@/components/status-badge';
+import { format } from 'date-fns';
+import { Briefcase, DollarSign, Calendar, ExternalLink, MoreVertical } from 'lucide-react';
+import Link from 'next/link';
 
 interface ApplicationCardProps {
-  application: Application
-  view?: "grid" | "list"
-  onDelete?: (id: string) => void
+  application: Application;
+  onEdit?: () => void;
+  onDelete?: () => void;
 }
 
-export function ApplicationCard({ application, view = "grid", onDelete }: ApplicationCardProps) {
-  const daysAgo = calculateDaysAgo(application.date_applied)
+export function ApplicationCard({ application, onEdit, onDelete }: ApplicationCardProps) {
+  const formatDate = (dateString: string | null | undefined) => {
+    if (!dateString) return null;
+    return format(new Date(dateString), 'MMM d, yyyy');
+  };
 
-  if (view === "list") {
-    return (
-      <Card className="group hover:shadow-md transition-all duration-300">
-        <CardContent className="p-4">
-          <div className="flex items-center gap-4">
-            <Badge className={cn("w-28 justify-center shrink-0", getStatusBgLight(application.status))}>
-              {application.status}
-            </Badge>
-
-            <div className="flex-1 min-w-0">
-              <h3 className="font-semibold truncate group-hover:text-primary transition-colors">
-                {application.position}
-              </h3>
-              <p className="text-sm text-muted-foreground">
-                {application.company} • {application.platform}
-              </p>
-            </div>
-
-            <div className="hidden md:block text-right shrink-0">
-              <p className="font-medium">
-                {application.salary_min
-                  ? `${formatCurrency(application.salary_min)} - ${formatCurrency(application.salary_max)}`
-                  : "Not specified"}
-              </p>
-              <p className="text-xs text-muted-foreground">
-                {daysAgo === 0 ? "Today" : daysAgo === 1 ? "Yesterday" : `${daysAgo} days ago`}
-              </p>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <Link href={`/applications/${application.id}`}>
-                <Button variant="ghost" size="icon" className="h-8 w-8">
-                  <ChevronRight className="h-4 w-4" />
-                </Button>
-              </Link>
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button variant="ghost" size="icon" className="h-8 w-8">
-                    <MoreHorizontal className="h-4 w-4" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuItem onClick={() => window.location.href = `/applications/${application.id}`}>
-                    View Details
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => window.location.href = `/applications/${application.id}/edit`}>
-                    Edit
-                  </DropdownMenuItem>
-                  {application.url && (
-                    <DropdownMenuItem asChild>
-                      <a href={application.url} target="_blank" rel="noopener noreferrer">
-                        <ExternalLink className="h-4 w-4 mr-2" />
-                        View Job Post
-                      </a>
-                    </DropdownMenuItem>
-                  )}
-                  <DropdownMenuSeparator />
-                  {onDelete && (
-                    <DropdownMenuItem
-                      onClick={() => onDelete(application.id)}
-                      className="text-red-600 focus:text-red-600"
-                    >
-                      Delete
-                    </DropdownMenuItem>
-                  )}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-    )
-  }
+  const formatSalary = (min?: number | null, max?: number | null, currency?: string) => {
+    if (!min && !max) return null;
+    if (min && max && min === max) {
+      return `${currency} ${min.toLocaleString()}`;
+    }
+    if (min && max) {
+      return `${currency} ${min.toLocaleString()} - ${max.toLocaleString()}`;
+    }
+    return `${currency} ${(min || max)?.toLocaleString()}`;
+  };
 
   return (
-    <Card className="group hover:shadow-lg transition-all duration-300 overflow-hidden">
-      <CardContent className="p-5">
-        <div className="flex items-start justify-between mb-3">
-          <Badge className={cn(getStatusBgLight(application.status))}>
-            {application.status}
-          </Badge>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-8 w-8 opacity-0 group-hover:opacity-100 transition-opacity"
-              >
-                <MoreHorizontal className="h-4 w-4" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem onClick={() => window.location.href = `/applications/${application.id}`}>
-                View Details
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => window.location.href = `/applications/${application.id}/edit`}>
-                Edit
-              </DropdownMenuItem>
-              {application.url && (
-                <DropdownMenuItem asChild>
-                  <a href={application.url} target="_blank" rel="noopener noreferrer">
-                    <ExternalLink className="h-4 w-4 mr-2" />
-                    View Job Post
-                  </a>
-                </DropdownMenuItem>
-              )}
-              <DropdownMenuSeparator />
-              {onDelete && (
-                <DropdownMenuItem
-                  onClick={() => onDelete(application.id)}
-                  className="text-red-600 focus:text-red-600"
-                >
-                  Delete
-                </DropdownMenuItem>
-              )}
-            </DropdownMenuContent>
-          </DropdownMenu>
+    <Card className="hover:shadow-lg transition-shadow">
+      <CardHeader className="pb-3">
+        <div className="flex items-start justify-between">
+          <div className="flex-1">
+            <CardTitle className="text-lg">{application.company}</CardTitle>
+            <CardDescription className="mt-1 flex items-center gap-2">
+              <Briefcase className="h-3 w-3" />
+              {application.position}
+            </CardDescription>
+          </div>
+          {application.url && (
+            <a
+              href={application.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-muted-foreground hover:text-primary"
+            >
+              <ExternalLink className="h-4 w-4" />
+            </a>
+          )}
+        </div>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <div className="flex items-center gap-2 flex-wrap">
+          <Badge variant="outline">{application.platform}</Badge>
+          <StatusBadge status={application.status} />
         </div>
 
-        <h3 className="font-semibold text-lg mb-1 line-clamp-1 group-hover:text-primary transition-colors">
-          {application.position}
-        </h3>
-        <p className="text-sm text-muted-foreground mb-3">{application.company}</p>
-
-        <div className="flex items-center gap-2 mb-3">
-          <Badge variant="outline" className="text-xs">
-            {application.platform}
-          </Badge>
-          {application.salary_min && (
-            <Badge variant="outline" className="text-xs">
-              {formatCurrency(application.salary_min)} - {formatCurrency(application.salary_max)}
-            </Badge>
+        <div className="flex items-center gap-4 text-sm text-muted-foreground">
+          <div className="flex items-center gap-1">
+            <Calendar className="h-3 w-3" />
+            Applied: {formatDate(application.date_applied)}
+          </div>
+          {formatSalary(application.salary_min, application.salary_max, application.currency) && (
+            <div className="flex items-center gap-1">
+              <DollarSign className="h-3 w-3" />
+              {formatSalary(application.salary_min, application.salary_max, application.currency)}
+            </div>
           )}
         </div>
 
-        <div className="flex items-center justify-between pt-3 border-t">
-          <div className="flex items-center gap-1 text-xs text-muted-foreground">
-            <Calendar className="h-3 w-3" />
-            {daysAgo === 0
-              ? "Today"
-              : daysAgo === 1
-              ? "Yesterday"
-              : `${daysAgo} days ago`}
+        {(application.follow_up_date || application.notes) && (
+          <div className="pt-2 border-t">
+            {application.follow_up_date && (
+              <div className="text-sm">
+                <span className="text-muted-foreground">Follow-up: </span>
+                <span className={new Date(application.follow_up_date) < new Date() ? 'text-red-500 font-medium' : ''}>
+                  {formatDate(application.follow_up_date)}
+                </span>
+              </div>
+            )}
+            {application.notes && (
+              <p className="text-sm text-muted-foreground line-clamp-2 mt-1">
+                {application.notes}
+              </p>
+            )}
           </div>
-          <Link href={`/applications/${application.id}`}>
-            <Button variant="ghost" size="sm" className="opacity-0 group-hover:opacity-100 transition-opacity">
-              View
-              <ChevronRight className="h-3 w-3 ml-1 rotate-[-90deg]" />
-            </Button>
-          </Link>
-        </div>
+        )}
       </CardContent>
+      <CardFooter className="flex justify-between items-center pt-3">
+        <Link href={`/applications/${application.id}`}>
+          <Button variant="outline" size="sm">
+            View Details
+          </Button>
+        </Link>
+        {(onEdit || onDelete) && (
+          <div className="flex gap-2">
+            {onEdit && (
+              <Button variant="ghost" size="sm" onClick={onEdit}>
+                Edit
+              </Button>
+            )}
+            {onDelete && (
+              <Button variant="ghost" size="sm" onClick={onDelete} className="text-destructive">
+                Delete
+              </Button>
+            )}
+          </div>
+        )}
+      </CardFooter>
     </Card>
-  )
+  );
 }
